@@ -1,0 +1,30 @@
+# Local full stack: MySQL + the app.  docker compose up --build  →  http://localhost:8000
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: food
+      MYSQL_USER: food
+      MYSQL_PASSWORD: food
+      MYSQL_ROOT_PASSWORD: root
+    ports: ["3306:3306"]
+    volumes: [mysql-data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ufood", "-pfood"]
+      interval: 5s
+      retries: 20
+
+  app:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      DATABASE_URL: mysql+pymysql://food:food@db:3306/food
+      CLASSIFIER: ${CLASSIFIER:-efficientnet}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    volumes:
+      - ./backend/weights:/app/weights:ro
+    ports: ["8000:8000"]
+
+volumes:
+  mysql-data:

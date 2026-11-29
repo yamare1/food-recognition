@@ -1,0 +1,11 @@
+# API, database and image handling
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30
+sqlalchemy>=2.0,<3
+pymysql>=1.1
+cryptography>=42  # needed by PyMySQL for MySQL 8's default auth
+pydantic-settings>=2.4
+python-multipart>=0.0.9
+pillow>=10.4
+numpy>=1.26
+openai>=1.40  # optional LLM answers; only used when OPENAI_API_KEY is set
