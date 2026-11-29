@@ -1,5 +1,15 @@
-*.pyc
-venv/
 __pycache__/
+*.pyc
+.venv/
+venv/
+.env
+.pytest_cache/
+.ruff_cache/
+node_modules/
+dist/
+backend/static/
+/data/
 *.pth
+# The trained weights (~17 MB) are committed so deploys can load them.
+!backend/weights/efficientnet_b0_food101.pth
 *.DS_Store

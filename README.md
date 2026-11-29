@@ -1,179 +1,132 @@
-# Multimodal Food Recognition System
+# Plate: food recognition and nutrition
 
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-1.10+-red.svg)](https://pytorch.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+Upload a photo of a meal. The app identifies the dish (one of the 101 classes in
+[Food-101](https://data.vision.ee.ethz.ch/cvl/datasets_extra/food-101/)), estimates the
+portion and shows its nutrition. You can then ask questions about it in plain English:
+"how much protein in 2 servings?", "is it vegan?", "is this healthier than french fries?"
 
-A deep learning-based system that recognizes food in images, estimates portion sizes, provides nutritional information, and answers natural language queries about food.
+**Stack:** React (Vite) · FastAPI · MySQL (SQLAlchemy) · PyTorch (EfficientNet-B0) · Docker · GitHub Actions
 
-## Features
+**Live demo:** _add your URL here after deploying (see [DEPLOY.md](DEPLOY.md))_
 
-- **Food Classification**: Identifies different types of food in images using deep learning
-- **Portion Estimation**: Calculates approximate portion size and weight
-- **Nutritional Analysis**: Provides comprehensive nutritional information
-- **Natural Language Interface**: Answer questions about the food through text queries
-- **Interactive Web Interface**: User-friendly Streamlit application
+![screenshot](docs/screenshot.png)
 
-## Project Structure
+## How it works
 
 ```
-food-recognition/
-├── data/                 # Data directory
-│   ├── raw/              # Raw datasets
-│   ├── processed/        # Preprocessed data
-│   ├── nutrition.db      # SQLite nutrition database
-│   └── samples/          # Sample images for demo
-├── models/               # Model implementations
-│   ├── food_classifier.py
-│   └── portion_estimator.py
-├── utils/                # Utility functions
-│   ├── nutrition_db.py   
-│   └── text_processor.py
-├── ui/                   # Streamlit UI
-│   └── app.py
-├── notebooks/            # Development notebooks
-│   ├── data_exploration.ipynb
-│   ├── model_training.ipynb
-│   └── evaluation.ipynb
-├── tests/                # Unit tests
-├── main.py               # Main script
-├── requirements.txt      # Dependencies
-└── README.md             # Project documentation
+React (Vite)  ──POST /api/analyze──▶  FastAPI ──▶ EfficientNet-B0 (Food-101, top-5)
+     │                                   │──▶ portion heuristic (food share of frame)
+     │                                   └──▶ MySQL: nutrition table, analyses, questions
+     └────────POST /api/ask─────────▶  FastAPI ──▶ rule-based parser over the nutrition facts
+                                                  (optional: LLM answer grounded in the same facts)
 ```
 
-## Getting Started
+| Endpoint | What it does |
+|---|---|
+| `POST /api/analyze` | Image upload (JPEG/PNG/WebP, ≤ 8 MB) → top-5 predictions, portion estimate and nutrition. Saved to `analyses`. |
+| `POST /api/ask` | `{question, food, grams, analysis_id?}` → answer, detected intent, and whether it came from the rules or an LLM. Saved to `questions`. |
+| `GET /api/foods?q=` | Search the 101 foods. |
+| `GET /api/foods/{name}?grams=` | Nutrition for any amount of a food. |
+| `GET /api/history` | Recent analyses, with how many questions were asked about each (a `GROUP BY` subquery joined to `analyses`). |
+| `GET /api/health` | Status, loaded classifier and row count. |
 
-### Prerequisites
+Interactive API docs are served at `/docs`.
 
-- Python 3.8+
-- CUDA-capable GPU (recommended for training)
+### Design notes
 
-### Installation
+- **Classifier.** EfficientNet-B0 pretrained on ImageNet, fine-tuned on Food-101's official
+  75,750-image training split: the head alone for 1 epoch, then the whole network, with a
+  one-cycle LR schedule, label smoothing and mixed precision. A 5% validation split is held out
+  from the training images to choose the checkpoint, and the 25,250-image test split is scored
+  once at the end. See [`ml/train_classifier.py`](ml/train_classifier.py).
+- **Portion estimate.** One photo has no scale, so this is a heuristic, not a measurement.
+  Pixels that differ from the background colour (taken from the photo's border) and don't look
+  like a plate (bright and colourless) count as food. That share of the frame scales a typical
+  serving, clamped to 0.5×–1.75×. The UI shows the estimate and lets you correct it.
+- **Nutrition data.** `backend/data/food101_nutrition.csv` holds approximate per-100 g values
+  for each dish. Recipes vary a lot, and the UI says so. A test checks every row against the
+  4/9/4 kcal-per-gram rule.
+- **Answers stay grounded.** The rule-based parser answers from the nutrition table. If
+  `OPENAI_API_KEY` is set, an LLM rewrites the answer, but it only sees those same facts. If the
+  LLM call fails, the app falls back to the rule-based answer.
+- **Corrections.** If the top prediction is wrong, you can pick one of the other four, and the
+  nutrition updates.
 
-1. Clone the repository
-   ```bash
-   git clone https://github.com/yamare1/food-recognition.git
-   cd food-recognition
-   ```
+## Run it locally
 
-2. Create a virtual environment
-   ```bash
-   python -m venv env
-   source env/bin/activate  # On Windows: env\Scripts\activate
-   ```
+You need Python 3.11+, Node 20+ and MySQL 8 (or `docker compose`).
 
-3. Install dependencies
-   ```bash
-   pip install -r requirements.txt
-   ```
+```bash
+# 1. Database
+mysql -u root -p -e "CREATE DATABASE food; CREATE USER 'food'@'localhost' IDENTIFIED BY 'food';
+                     GRANT ALL ON food.* TO 'food'@'localhost';"
 
-### Dataset Preparation
+# 2. API (tables are created and seeded on startup)
+cd backend
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements-dev.txt -r requirements-ml.txt
+cp .env.example .env            # CLASSIFIER=stub works before you have weights
+uvicorn app.main:app --reload   # http://localhost:8000/docs
 
-1. Download the Food-101 dataset or another food image dataset
-   ```bash
-   mkdir -p data/raw
-   cd data/raw
-   wget http://data.vision.ee.ethz.ch/cvl/food-101.tar.gz
-   tar -xzf food-101.tar.gz
-   ```
-
-2. Preprocess the dataset
-   ```bash
-   python scripts/preprocess_data.py --dataset food-101 --output data/processed
-   ```
-
-### Training Models
-
-1. Train the food classification model
-   ```bash
-   python scripts/train_classifier.py --data data/processed/food-101 --epochs 15 --batch-size 32
-   ```
-
-2. Train or fine-tune the depth estimation model (optional)
-   ```bash
-   python scripts/train_depth_model.py --data data/processed/depth_dataset --epochs 10
-   ```
-
-### Running the Application
-
-1. Run the Streamlit web application
-   ```bash
-   streamlit run ui/app.py
-   ```
-
-2. Alternatively, use the command-line interface
-   ```bash
-   python main.py --image path/to/food_image.jpg --query "How many calories are in this food?"
-   ```
-
-## Usage Examples
-
-### Python API
-
-```python
-from food_recognition import FoodRecognitionSystem
-
-# Initialize the system
-system = FoodRecognitionSystem()
-
-# Analyze an image
-results = system.analyze_image("path/to/image.jpg")
-
-# Print nutrition information
-print(f"Food: {results['food_class']}")
-print(f"Calories: {results['nutrition_data']['calories']} kcal")
-
-# Process a query
-response = system.process_query("Is this food healthy?", "path/to/image.jpg")
-print(response['answer'])
+# 3. Web app (proxies /api to :8000)
+cd ../frontend
+npm install
+npm run dev                     # http://localhost:5173
 ```
 
-### Web Interface
+Or run everything in containers with `docker compose up --build`, then open http://localhost:8000.
 
-The Streamlit web application provides an intuitive interface:
+## Train the classifier
 
-1. Upload a food image or select a demo image
-2. View the classification results and nutritional information
-3. Ask questions about the detected food
-4. Explore the food database
+On a GPU (a free Colab T4 is enough):
 
-## Model Details
+```bash
+pip install -r ml/requirements.txt
+python ml/train_classifier.py --data-dir data --epochs 8
+cp weights/efficientnet_b0_food101.pth backend/weights/
+```
 
-### Food Classifier
+This downloads Food-101 (about 5 GB), trains, and writes the weights and `weights/metrics.json`
+(validation history and final test accuracy). The checkpoint is about 17 MB, so it's committed to
+the repo for deployment. `--smoke-test` runs the whole pipeline on tiny random data in seconds;
+CI runs it on every push.
 
-- Architecture: EfficientNet-B0 with custom classification head
-- Training: Transfer learning on Food-101 dataset
-- Input: 224x224 RGB images
-- Output: Food categories with confidence scores
+No GPU? Set `CLASSIFIER=hf` to use a public Food-101 checkpoint from the Hugging Face Hub
+(`nateraw/food` by default; also run `pip install transformers`).
 
-### Portion Estimator
+## Tests
 
-- Uses depth estimation and reference object detection
-- Estimates food volume based on spatial dimensions
-- Converts volume to weight using food density approximations
+```bash
+cd backend && pytest        # 38 tests: API, Q&A parser, portion heuristic, data checks; runs against MySQL
+cd frontend && npm test     # 11 tests: upload flow, corrections, slider, Q&A, errors (Vitest + Testing Library)
+```
 
-## Extending the Project
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the backend tests against a MySQL 8.4
+service container, plus lint, the frontend tests and build, and the training smoke test.
 
-### Adding New Food Categories
+## Project layout
 
-1. Collect images for the new categories
-2. Add the categories to the training dataset
-3. Retrain the classification model or use incremental learning
-4. Update the nutrition database with information for new foods
+```
+backend/
+  app/
+    main.py            FastAPI app; serves the built React app in production
+    models.py          SQLAlchemy tables: foods, analyses, questions
+    routers/           analyze, ask, foods, history
+    services/          classifier, portion, nutrition, qa
+  data/food101_nutrition.csv
+  tests/
+frontend/
+  src/App.jsx, components/, api.js, nutrition.js, __tests__/
+ml/train_classifier.py
+Dockerfile, docker-compose.yml, DEPLOY.md
+```
 
-### Improving Portion Estimation
+## Limitations
 
-1. Collect or create a dataset with annotated portion sizes
-2. Train a more accurate portion estimation model
-3. Implement more sophisticated 3D reconstruction techniques
+- It only knows the 101 Food-101 dishes and assumes one dish per photo.
+- The portion is a rough estimate. It's best used as a starting point that you adjust.
+- Nutrition values are typical averages, not lab measurements.
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## Acknowledgements
-
-- Food-101 dataset: Bossard, Lukas, et al. "Food-101–mining discriminative components with random forests." European Conference on Computer Vision. Springer, 2014.
-- Nutrition data: USDA National Nutrient Database
-- PyTorch and torchvision
-- Streamlit for the web interface
+MIT
