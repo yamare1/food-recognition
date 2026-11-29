@@ -8,7 +8,8 @@ and the test set is only scored once, at the end.
     pip install -r ml/requirements.txt
     python ml/train_classifier.py --data-dir data --epochs 8
 
-Runs on a single GPU (a free Colab T4 works: roughly 15-20 min per epoch).
+Runs on a single GPU (a free Colab T4 works). Progress is saved after every epoch;
+rerun with --resume to continue after a disconnect.
 Writes:
     weights/efficientnet_b0_food101.pth   {"state_dict", "classes", "metrics"}; load it with CLASSIFIER=efficientnet
     weights/metrics.json                  validation history and final test accuracy
@@ -38,6 +39,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--freeze-epochs", type=int, default=1, help="Train only the new head for this many epochs first")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--resume", action="store_true", help="Continue from OUT_DIR/last.pt if it exists")
     p.add_argument("--smoke-test", action="store_true", help="Run on tiny random data to check the pipeline")
     return p.parse_args()
 
@@ -132,9 +134,19 @@ def main():
     use_amp = device.type == "cuda"
     scaler = torch.amp.GradScaler(enabled=use_amp)
 
-    history, best_top1 = [], -1.0
+    history, best_top1, start_epoch = [], -1.0, 1
     best_path = out_dir / "best_state_dict.pt"
-    for epoch in range(1, args.epochs + 1):
+    last_path = out_dir / "last.pt"
+    if args.resume and last_path.exists():
+        state = torch.load(last_path, map_location=device)
+        model.load_state_dict(state["model"])
+        optimizer.load_state_dict(state["optimizer"])
+        scheduler.load_state_dict(state["scheduler"])
+        scaler.load_state_dict(state["scaler"])
+        history, best_top1, start_epoch = state["history"], state["best_top1"], state["epoch"] + 1
+        print(f"resuming after epoch {state['epoch']} (best val top-1 so far {best_top1:.3f})")
+
+    for epoch in range(start_epoch, args.epochs + 1):
         set_backbone_trainable(model, epoch > args.freeze_epochs)
         model.train()
         start, seen, loss_sum = time.time(), 0, 0.0
@@ -159,6 +171,19 @@ def main():
         if val["top1"] > best_top1:
             best_top1 = val["top1"]
             torch.save(model.state_dict(), best_path)
+        # Everything needed to pick up from here if the session dies (e.g. a Colab disconnect).
+        torch.save(
+            {
+                "epoch": epoch,
+                "model": model.state_dict(),
+                "optimizer": optimizer.state_dict(),
+                "scheduler": scheduler.state_dict(),
+                "scaler": scaler.state_dict(),
+                "history": history,
+                "best_top1": best_top1,
+            },
+            last_path,
+        )
 
     # Score the best checkpoint on the untouched test split, once.
     model.load_state_dict(torch.load(best_path, map_location=device))
@@ -172,6 +197,7 @@ def main():
     )
     (out_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
     best_path.unlink()
+    last_path.unlink()
     print(f"saved {out_dir / 'efficientnet_b0_food101.pth'}")
 
 
