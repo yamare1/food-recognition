@@ -99,8 +99,8 @@ No GPU? Set `CLASSIFIER=hf` to use a public Food-101 checkpoint from the Hugging
 ## Tests
 
 ```bash
-cd backend && pytest        # 38 tests: API, Q&A parser, portion heuristic, data checks; runs against MySQL
-cd frontend && npm test     # 11 tests: upload flow, corrections, slider, Q&A, errors (Vitest + Testing Library)
+cd backend && pytest        # 39 tests: API, Q&A parser, portion heuristic, data checks; runs against MySQL
+cd frontend && npm test     # 13 tests: upload flow, corrections, low-confidence warning, slider, Q&A, errors (Vitest + Testing Library)
 ```
 
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the backend tests against a MySQL 8.4

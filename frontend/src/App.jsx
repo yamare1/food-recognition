@@ -7,6 +7,9 @@ import NutritionPanel from "./components/NutritionPanel.jsx";
 import PredictionList from "./components/PredictionList.jsx";
 import UploadZone from "./components/UploadZone.jsx";
 
+// Below this top-1 probability, the UI tells the user the model is unsure.
+const LOW_CONFIDENCE = 0.4;
+
 export default function App() {
   const [previewUrl, setPreviewUrl] = useState(null);
   const [analysis, setAnalysis] = useState(null);
@@ -77,6 +80,12 @@ export default function App() {
           {error && (
             <p className="error" role="alert">
               {error}
+            </p>
+          )}
+          {analysis && analysis.predictions[0].probability < LOW_CONFIDENCE && (
+            <p className="notice">
+              Not sure about this one ({Math.round(analysis.predictions[0].probability * 100)}% confident). Pick the
+              right dish below, or search for it by name.
             </p>
           )}
           {analysis && food && (

@@ -129,3 +129,25 @@ test("shows recent analyses from history", async () => {
   const history = await screen.findByRole("region", { name: /recent analyses/i });
   await waitFor(() => expect(history).toHaveTextContent("532 kcal · 2 questions"));
 });
+
+test("warns when the model is not confident", async () => {
+  const unsure = {
+    ...analysis,
+    predictions: [
+      { name: "pizza", display_name: "Pizza", probability: 0.22 },
+      { name: "lasagna", display_name: "Lasagna", probability: 0.12 },
+    ],
+  };
+  mockFetch(baseRoutes({ "POST /api/analyze": () => jsonResponse(unsure) }));
+  render(<App />);
+  await userEvent.upload(screen.getByLabelText(/upload a food photo/i), photo());
+  expect(await screen.findByText(/not sure about this one \(22% confident\)/i)).toBeInTheDocument();
+});
+
+test("does not warn when the model is confident", async () => {
+  mockFetch(baseRoutes());
+  render(<App />);
+  await userEvent.upload(screen.getByLabelText(/upload a food photo/i), photo());
+  await screen.findByRole("heading", { name: "Pizza" });
+  expect(screen.queryByText(/not sure about this one/i)).not.toBeInTheDocument();
+});
