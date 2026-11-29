@@ -5,9 +5,11 @@ Upload a photo of a meal. The app identifies the dish (one of the 101 classes in
 portion and shows its nutrition. You can then ask questions about it in plain English:
 "how much protein in 2 servings?", "is it vegan?", "is this healthier than french fries?"
 
+**Model accuracy (Food-101 test set, 25,250 images):** 87.6% top-1 · 97.7% top-5 ([metrics](ml/metrics.json))
+
 **Stack:** React (Vite) · FastAPI · MySQL (SQLAlchemy) · PyTorch (EfficientNet-B0) · Docker · GitHub Actions
 
-**Live demo:** _add your URL here after deploying (see [DEPLOY.md](DEPLOY.md))_
+**Live demo:** https://food-recognition-production-e5e0e107.up.railway.app
 
 ![screenshot](docs/screenshot.png)
 
