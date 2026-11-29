@@ -109,3 +109,19 @@ def test_ask_validates_input(client):
 
 def test_unknown_api_route_is_404(client):
     assert client.get("/api/does-not-exist").status_code == 404
+
+
+def test_exif_rotation_is_applied():
+    import io
+
+    from PIL import Image
+
+    from app.routers.analyze import read_image
+
+    # A wide image stored with EXIF orientation 6 ("rotate 90° clockwise to display").
+    img = Image.new("RGB", (300, 100), (200, 80, 40))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", exif=exif)
+    assert read_image(buf.getvalue()).size == (100, 300)

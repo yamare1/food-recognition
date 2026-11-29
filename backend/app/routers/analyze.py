@@ -2,7 +2,7 @@ import hashlib
 import io
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -27,7 +27,9 @@ def read_image(data: bytes) -> Image.Image:
         raise HTTPException(400, "That file isn't a readable image.") from err
     if image.format not in ALLOWED_FORMATS:
         raise HTTPException(415, "Upload a JPEG, PNG or WebP image.")
-    return image
+    # Phone photos are often stored sideways with an EXIF tag saying how to rotate them.
+    # Browsers apply it; PIL doesn't, so without this the model sees the photo rotated.
+    return ImageOps.exif_transpose(image)
 
 
 @router.post("/analyze", response_model=AnalysisOut)
